@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Realtime Editor Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs/lib/stomp.min.js"></script>
+</head>
+<body>
+
+<h2>Realtime Document Test</h2>
+
+<input id="docId" placeholder="Document ID" value="1"/>
+<br/><br/>
+
+<textarea id="content" rows="10" cols="50"></textarea>
+<br/><br/>
+
+<button onclick="subscribeDoc()">Join Document</button>
+
+<script>
+    let stompClient = null;
+    let currentSubscription = null;
+    let isRemoteUpdate = false;
+    let debounceTimer = null;
+
+    const socket = new SockJS('/ws');
+    stompClient = Stomp.over(socket);
+
+    stompClient.connect({}, function () {
+        console.log("Connected");
+    });
+
+    function subscribeDoc() {
+
+        const docId = document.getElementById("docId").value;
+
+        if (currentSubscription) {
+            currentSubscription.unsubscribe();
+        }
+
+        currentSubscription = stompClient.subscribe(
+            '/topic/document/' + docId,
+            function (message) {
+
+                const doc = JSON.parse(message.body);
+
+                isRemoteUpdate = true;
+                document.getElementById("content").value = doc.content;
+                isRemoteUpdate = false;
+            }
+        );
+    }
+
+    document.getElementById("content").addEventListener("input", function () {
+
+        if (isRemoteUpdate) return;
+
+        clearTimeout(debounceTimer);
+
+        debounceTimer = setTimeout(() => {
+
+            const msg = {
+                documentId: document.getElementById("docId").value,
+                content: document.getElementById("content").value
+            };
+
+            stompClient.send("/app/edit", {}, JSON.stringify(msg));
+
+        }, 300); // send after 300ms pause
+    });
+</script>
+
+</body>
+</html>

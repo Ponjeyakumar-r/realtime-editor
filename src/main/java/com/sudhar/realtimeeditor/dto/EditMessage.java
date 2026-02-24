@@ -18,4 +18,5 @@ public class EditMessage {
 
     // number of characters deleted (0 if none)
     private Integer deleteLength;
+    private String username;
 }

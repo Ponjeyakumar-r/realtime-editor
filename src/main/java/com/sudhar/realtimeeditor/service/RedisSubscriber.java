@@ -1,6 +1,7 @@
 package com.sudhar.realtimeeditor.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sudhar.realtimeeditor.dto.PresenceMessage;
 import com.sudhar.realtimeeditor.entity.Document;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
@@ -23,13 +24,34 @@ public class RedisSubscriber implements MessageListener {
     public void onMessage(Message message, byte[] pattern) {
 
         try {
-            String body = new String(message.getBody());
 
-            Document doc = objectMapper.readValue(body, Document.class);
+            String body = new String(message.getBody());
+            String channel = new String(message.getChannel());
+
+            // ============================
+            // 🔥 DOCUMENT CHANNEL
+            // ============================
+            if (!channel.startsWith("presence:")) {
+
+                Document doc = objectMapper.readValue(body, Document.class);
+
+                messagingTemplate.convertAndSend(
+                        "/topic/document/" + doc.getId(),
+                        doc
+                );
+
+                return;
+            }
+
+            // ============================
+            // 👤 PRESENCE CHANNEL
+            // ============================
+            PresenceMessage presence =
+                    objectMapper.readValue(body, PresenceMessage.class);
 
             messagingTemplate.convertAndSend(
-                    "/topic/document/" + doc.getId(),
-                    doc
+                    "/topic/presence/" + presence.getDocumentId(),
+                    presence
             );
 
         } catch (Exception e) {

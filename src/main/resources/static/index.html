@@ -3,30 +3,46 @@
 <head>
     <title>Realtime Editor Test</title>
 
-    <!-- Load libraries FIRST -->
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/stompjs/lib/stomp.min.js"></script>
+
+    <style>
+        body { font-family: Arial; }
+        #users {
+            margin-top:10px;
+            padding:8px;
+            border:1px solid #ccc;
+            width:300px;
+        }
+    </style>
 </head>
 <body>
 
 <h2>Realtime Document Test</h2>
 
+<input id="username" placeholder="Your name"/>
+<br/><br/>
+
 <input id="docId" placeholder="Document ID" value="1"/>
 <br/><br/>
 
-<textarea id="content" rows="10" cols="50"></textarea>
+<textarea id="content" rows="10" cols="60"></textarea>
 <br/><br/>
 
 <button onclick="subscribeDoc()">Join Document</button>
+
+<h3>Active Users</h3>
+<div id="users">No users</div>
 
 <script>
 
     let stompClient = null;
     let currentSubscription = null;
+    let presenceSubscription = null;
     let isRemoteUpdate = false;
 
     let lastValue = "";
-    let currentVersion = 0; // 🔥 NEW — track server version
+    let currentVersion = 0;
 
     function connectSocket() {
 
@@ -45,16 +61,36 @@
     function subscribeDoc() {
 
         const docId = document.getElementById("docId").value;
+        const username = document.getElementById("username").value;
+        fetch("/documents/" + docId)
+    .then(res => res.json())
+    .then(doc => {
+
+        isRemoteUpdate = true;
+
+        document.getElementById("content").value = doc.content || "";
+        lastValue = doc.content || "";
+        currentVersion = doc.version || 0;
+
+        isRemoteUpdate = false;
+    });
+
+        if (!username) {
+            alert("Enter username first");
+            return;
+        }
 
         if (!stompClient || !stompClient.connected) {
             console.log("Socket not connected yet");
             return;
         }
 
-        if (currentSubscription) {
-            currentSubscription.unsubscribe();
-        }
+        if (currentSubscription) currentSubscription.unsubscribe();
+        if (presenceSubscription) presenceSubscription.unsubscribe();
 
+        // ============================
+        // DOCUMENT SUBSCRIBE
+        // ============================
         currentSubscription = stompClient.subscribe(
             '/topic/document/' + docId,
             function (message) {
@@ -65,14 +101,59 @@
 
                 document.getElementById("content").value = doc.content || "";
                 lastValue = doc.content || "";
-
-                // 🔥 capture version from server
                 currentVersion = doc.version || 0;
 
                 isRemoteUpdate = false;
             }
         );
+
+        // ============================
+        // PRESENCE SUBSCRIBE
+        // ============================
+        presenceSubscription = stompClient.subscribe(
+            '/topic/presence/' + docId,
+            function (message) {
+
+                const presence = JSON.parse(message.body);
+
+                const usersDiv = document.getElementById("users");
+
+                if (!presence.users || presence.users.length === 0) {
+                    usersDiv.innerHTML = "No users";
+                    return;
+                }
+
+                usersDiv.innerHTML = presence.users
+                    .map(u => "👤 " + u)
+                    .join("<br>");
+            }
+        );
+
+        // ============================
+        // SEND JOIN EVENT
+        // ============================
+        stompClient.send("/app/join", {}, JSON.stringify({
+            documentId: Number(docId),
+            users: [username]
+        }));
     }
+
+    // ============================
+    // SEND LEAVE ON TAB CLOSE
+    // ============================
+    window.addEventListener("beforeunload", function () {
+
+        const docId = document.getElementById("docId").value;
+        const username = document.getElementById("username").value;
+
+        if (stompClient && stompClient.connected) {
+
+            stompClient.send("/app/leave", {}, JSON.stringify({
+                documentId: Number(docId),
+                users: [username]
+            }));
+        }
+    });
 
     document.getElementById("content").addEventListener("input", function (event) {
 
@@ -82,11 +163,12 @@
         const textarea = event.target;
         const newValue = textarea.value;
         const oldValue = lastValue;
-        const docId = Number(document.getElementById("docId").value);
 
-        // 🔥 REAL DIFF ALGORITHM
+        const docId = Number(document.getElementById("docId").value);
+        const username = document.getElementById("username").value;
 
         let start = 0;
+
         while (start < oldValue.length &&
                start < newValue.length &&
                oldValue[start] === newValue[start]) {
@@ -108,7 +190,8 @@
 
         const msg = {
             documentId: docId,
-            version: currentVersion, // 🔥 send version to backend
+            username: username,
+            version: currentVersion,
             position: start,
             insertedText: insertedText,
             deleteLength: deleteLength

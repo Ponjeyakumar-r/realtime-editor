@@ -22,13 +22,19 @@ public class RealtimeController {
     @MessageMapping("/edit")
     public void handleEdit(EditMessage message) {
 
-        // 1️⃣ Update database first
-        Document updated = documentService.updateDocument(
-                message.getDocumentId(),
-                message.getContent()
+        System.out.println(
+                "EDIT -> docId=" + message.getDocumentId()
+                        + " version=" + message.getVersion()
+                        + " pos=" + message.getPosition()
+                        + " insert=" + message.getInsertedText()
+                        + " delete=" + message.getDeleteLength()
         );
 
-        // 2️⃣ Publish to Redis instead of broadcasting directly
-        redisPublisher.publish(updated);
+        // 🔥 SERVER IS AUTHORITATIVE:
+        // applyEdit() decides final content + final version
+        Document authoritativeDoc = documentService.applyEdit(message);
+
+        // 🔥 ONLY publish server-generated document
+        redisPublisher.publish(authoritativeDoc);
     }
 }

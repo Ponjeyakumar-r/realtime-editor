@@ -1,4 +1,5 @@
 package com.sudhar.realtimeeditor.entity;
+
 import jakarta.persistence.*;
 import lombok.Data;
 import java.time.LocalDateTime;
@@ -15,4 +16,8 @@ public class Document {
     private String content;
 
     private LocalDateTime updatedAt;
+
+    // 🔥 NEW — version number for edit ordering
+    @Column(nullable = false)
+    private Long version = 0L;
 }

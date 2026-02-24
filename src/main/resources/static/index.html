@@ -2,6 +2,8 @@
 <html>
 <head>
     <title>Realtime Editor Test</title>
+
+    <!-- Load libraries FIRST -->
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/stompjs/lib/stomp.min.js"></script>
 </head>
@@ -18,21 +20,36 @@
 <button onclick="subscribeDoc()">Join Document</button>
 
 <script>
+
     let stompClient = null;
     let currentSubscription = null;
     let isRemoteUpdate = false;
-    let debounceTimer = null;
 
-    const socket = new SockJS('/ws');
-    stompClient = Stomp.over(socket);
+    let lastValue = "";
+    let currentVersion = 0; // 🔥 NEW — track server version
 
-    stompClient.connect({}, function () {
-        console.log("Connected");
-    });
+    function connectSocket() {
+
+        const socket = new SockJS('/ws');
+
+        stompClient = Stomp.over(socket);
+        stompClient.debug = null;
+
+        stompClient.connect({}, function () {
+            console.log("Connected");
+        });
+    }
+
+    connectSocket();
 
     function subscribeDoc() {
 
         const docId = document.getElementById("docId").value;
+
+        if (!stompClient || !stompClient.connected) {
+            console.log("Socket not connected yet");
+            return;
+        }
 
         if (currentSubscription) {
             currentSubscription.unsubscribe();
@@ -45,29 +62,63 @@
                 const doc = JSON.parse(message.body);
 
                 isRemoteUpdate = true;
-                document.getElementById("content").value = doc.content;
+
+                document.getElementById("content").value = doc.content || "";
+                lastValue = doc.content || "";
+
+                // 🔥 capture version from server
+                currentVersion = doc.version || 0;
+
                 isRemoteUpdate = false;
             }
         );
     }
 
-    document.getElementById("content").addEventListener("input", function () {
+    document.getElementById("content").addEventListener("input", function (event) {
 
         if (isRemoteUpdate) return;
+        if (!stompClient || !stompClient.connected) return;
 
-        clearTimeout(debounceTimer);
+        const textarea = event.target;
+        const newValue = textarea.value;
+        const oldValue = lastValue;
+        const docId = Number(document.getElementById("docId").value);
 
-        debounceTimer = setTimeout(() => {
+        // 🔥 REAL DIFF ALGORITHM
 
-            const msg = {
-                documentId: document.getElementById("docId").value,
-                content: document.getElementById("content").value
-            };
+        let start = 0;
+        while (start < oldValue.length &&
+               start < newValue.length &&
+               oldValue[start] === newValue[start]) {
+            start++;
+        }
 
-            stompClient.send("/app/edit", {}, JSON.stringify(msg));
+        let endOld = oldValue.length - 1;
+        let endNew = newValue.length - 1;
 
-        }, 300); // send after 300ms pause
+        while (endOld >= start &&
+               endNew >= start &&
+               oldValue[endOld] === newValue[endNew]) {
+            endOld--;
+            endNew--;
+        }
+
+        const deleteLength = endOld >= start ? (endOld - start + 1) : 0;
+        const insertedText = endNew >= start ? newValue.substring(start, endNew + 1) : null;
+
+        const msg = {
+            documentId: docId,
+            version: currentVersion, // 🔥 send version to backend
+            position: start,
+            insertedText: insertedText,
+            deleteLength: deleteLength
+        };
+
+        stompClient.send("/app/edit", {}, JSON.stringify(msg));
+
+        lastValue = newValue;
     });
+
 </script>
 
 </body>
